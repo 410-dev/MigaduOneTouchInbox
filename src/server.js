@@ -387,7 +387,12 @@ api.post('/mailboxes', wrap(async (req, res) => {
   try {
     created = await migadu.createMailbox(connOf(cfg), domain, { localPart, name, password, invitationEmail });
   } catch (e) {
-    throw new HttpError(502, 'migadu', e.message, { sync: before });
+    // A retried request may fail even though an earlier attempt went through; trust Migadu's state.
+    const check = await syncAll().catch(() => before);
+    const now = check.domains.find((x) => x.domain === domain);
+    if (!now?.mailboxes.some((m) => m.localPart.toLowerCase() === localPart)) {
+      throw new HttpError(502, 'migadu', e.message, { sync: check });
+    }
   }
   const after = await syncAll();
   res.json({ created: slimMailbox(created || { local_part: localPart, name }, domain), method, sync: after });
@@ -404,7 +409,11 @@ api.delete('/mailboxes/:domain/:local', wrap(async (req, res) => {
   try {
     await migadu.deleteMailbox(connOf(store.get()), domain, localPart);
   } catch (e) {
-    throw new HttpError(502, 'migadu', e.message, { sync: before });
+    const check = await syncAll().catch(() => before);
+    const now = check.domains.find((x) => x.domain === domain);
+    if (!now || now.error || now.mailboxes.some((m) => m.localPart.toLowerCase() === localPart)) {
+      throw new HttpError(502, 'migadu', e.message, { sync: check });
+    }
   }
   const after = await syncAll();
   res.json({ deleted: `${localPart}@${domain}`, sync: after });

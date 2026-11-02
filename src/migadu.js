@@ -1,6 +1,16 @@
 'use strict';
 // Thin client for the Migadu Admin API (https://migadu.com/api/)
 // Auth: HTTP Basic with admin email + API key.
+const net = require('net');
+
+// Node's IPv6/IPv4 fallback gives each address only 250ms to connect by default.
+// Migadu (EU) is often farther than that from the host, which surfaces as ETIMEDOUT.
+net.setDefaultAutoSelectFamilyAttemptTimeout(2000);
+
+const RETRIES = 3;
+const RETRY_DELAY_MS = 3000;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 class MigaduError extends Error {
   constructor(message, status, data) {
@@ -10,7 +20,25 @@ class MigaduError extends Error {
   }
 }
 
+// Retry network errors, timeouts, 429 and 5xx. Other 4xx responses (bad key, address taken, ...)
+// will not change on retry, so they fail immediately.
+function retryable(e) {
+  return e.status === 0 || e.status === 429 || e.status >= 500;
+}
+
 async function call(conn, method, p, body) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await callOnce(conn, method, p, body);
+    } catch (e) {
+      if (attempt >= RETRIES || !retryable(e)) throw e;
+      console.warn(`[migadu] ${method} ${p} failed (${e.message}), retry ${attempt + 1}/${RETRIES} in ${RETRY_DELAY_MS / 1000}s`);
+      await sleep(RETRY_DELAY_MS);
+    }
+  }
+}
+
+async function callOnce(conn, method, p, body) {
   const url = conn.endpoint.replace(/\/+$/, '') + p;
   const auth = Buffer.from(`${conn.adminEmail}:${conn.apiKey}`).toString('base64');
   let res;
@@ -23,10 +51,11 @@ async function call(conn, method, p, body) {
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(15000),
     });
   } catch (e) {
-    throw new MigaduError(`Network error: ${e.cause?.code || e.message}`, 0, null);
+    const cause = e.cause?.code || e.cause?.errors?.[0]?.code || e.cause?.message || e.message;
+    throw new MigaduError(`Network error: ${cause}`, 0, null);
   }
   const text = await res.text();
   let data = null;
