@@ -1,0 +1,21 @@
+services:
+  migadu-onetouch:
+    build: .
+    image: migadu-onetouch:latest
+    container_name: migadu-onetouch
+    restart: unless-stopped
+    # Cloudflare Tunnel runs on the LXC host, so only bind to localhost.
+    # Point the tunnel ingress at http://localhost:8080
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - onetouch-data:/data
+    environment:
+      - TZ=Asia/Seoul
+      # Optional: require this token on the first-time password setup screen.
+      # - SETUP_TOKEN=change-me
+      # Emergency: set to 1, restart once to clear the app password, then remove.
+      # - RESET_PASSWORD=1
+
+volumes:
+  onetouch-data:

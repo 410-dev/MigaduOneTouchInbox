@@ -1,0 +1,6 @@
+node_modules
+data
+dev
+.git
+.claude
+*.md

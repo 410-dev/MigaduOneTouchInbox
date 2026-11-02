@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1020" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f5f6fa" media="(prefers-color-scheme: light)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Migadu OneTouch</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- ========== Auth (setup / login) ========== -->
+  <div id="auth" class="auth hidden">
+    <form id="authForm" class="auth-card" autocomplete="on">
+      <img src="icon.svg" alt="" class="auth-logo">
+      <h1>Migadu OneTouch</h1>
+      <p id="authDesc" class="muted"></p>
+      <input type="text" name="username" value="admin" autocomplete="username" class="hidden" aria-hidden="true" tabindex="-1">
+      <label class="field hidden" id="authTokenField">
+        <span data-i18n="auth.token">설정 토큰</span>
+        <input type="password" id="authToken" autocomplete="off">
+      </label>
+      <label class="field">
+        <span data-i18n="auth.password">비밀번호</span>
+        <input type="password" id="authPw" required minlength="8">
+      </label>
+      <label class="field hidden" id="authPw2Field">
+        <span data-i18n="auth.confirm">비밀번호 확인</span>
+        <input type="password" id="authPw2" autocomplete="new-password">
+      </label>
+      <div id="authErr" class="form-err" role="alert"></div>
+      <button class="btn primary block" id="authBtn" type="submit"></button>
+      <button type="button" class="link-btn lang-toggle" id="authLang">English</button>
+    </form>
+  </div>
+
+  <!-- ========== Main app ========== -->
+  <div id="main" class="app hidden">
+    <header class="topbar">
+      <div class="brand"><img src="icon.svg" alt=""><span>OneTouch</span></div>
+      <div class="top-actions">
+        <button id="syncBtn" class="icon-btn" data-i18n-title="sync.button" type="button">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 0 1-15.4 6.4M3 12A9 9 0 0 1 18.4 5.6M21 3v6h-6M3 21v-6h6"/></svg>
+        </button>
+        <button id="settingsBtn" class="icon-btn" data-i18n-title="settings.title" type="button">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></g></svg>
+        </button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-page="0" role="tab" type="button" data-i18n="tab.create">생성</button>
+      <button class="tab" data-page="1" role="tab" type="button"><span data-i18n="tab.manage">관리</span> <span class="badge" id="countBadge">0</span></button>
+      <span class="tab-ind" id="tabInd"></span>
+    </nav>
+    <div class="sync-line" id="syncLine"></div>
+
+    <div class="viewport" id="viewport">
+      <div class="track" id="track">
+        <!-- Page 1: create -->
+        <section class="page" id="pageCreate" aria-labelledby="createTitle">
+          <div class="page-inner">
+            <div class="card" id="notConfigured" hidden>
+              <p data-i18n="setup.needApi">Migadu API 설정이 필요합니다.</p>
+              <button class="btn primary" id="openSettingsCta" type="button" data-i18n="setup.openSettings">설정 열기</button>
+            </div>
+
+            <form class="card" id="createForm" novalidate>
+              <h2 id="createTitle" data-i18n="create.title">새 인박스</h2>
+
+              <label class="field">
+                <span data-i18n="create.address">주소</span>
+                <div class="addr-row">
+                  <input type="text" id="localPart" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="email" data-i18n-ph="create.localPh">
+                  <button class="icon-btn soft" type="button" id="randomBtn" data-i18n-title="create.random">
+                    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/></g><g fill="currentColor"><circle cx="8" cy="8" r="1.5"/><circle cx="16" cy="8" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="8" cy="16" r="1.5"/><circle cx="16" cy="16" r="1.5"/></g></svg>
+                  </button>
+                </div>
+                <div class="addr-row domain-row">
+                  <span class="at">@</span>
+                  <select id="domainSel"></select>
+                </div>
+                <small class="preview" id="addrPreview"></small>
+              </label>
+
+              <label class="field">
+                <span data-i18n="create.name">표시 이름 (선택)</span>
+                <input type="text" id="displayName" autocomplete="off" maxlength="100" data-i18n-ph="create.namePh">
+              </label>
+
+              <div class="field">
+                <span data-i18n="create.pwMethod">비밀번호 방식</span>
+                <div class="segmented" id="methodSeg">
+                  <button type="button" data-method="password" data-i18n="create.methodPassword">직접 설정</button>
+                  <button type="button" data-method="invitation" data-i18n="create.methodInvite">초대 이메일</button>
+                </div>
+              </div>
+
+              <label class="field" id="pwField">
+                <span data-i18n="create.password">비밀번호</span>
+                <div class="addr-row">
+                  <input type="text" id="mbPassword" autocomplete="new-password" spellcheck="false" class="mono">
+                  <button class="icon-btn soft" type="button" id="genPwBtn" data-i18n-title="create.genPw">
+                    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 0 1-15.4 6.4M3 12A9 9 0 0 1 18.4 5.6M21 3v6h-6M3 21v-6h6"/></svg>
+                  </button>
+                </div>
+              </label>
+
+              <label class="field hidden" id="inviteField">
+                <span data-i18n="create.inviteEmail">초대 받을 이메일</span>
+                <input type="email" id="inviteEmail" autocomplete="email" data-i18n-ph="create.inviteEmailPh">
+                <small class="muted" data-i18n="create.inviteHelp">이 주소로 비밀번호 설정 링크가 발송됩니다.</small>
+              </label>
+
+              <div class="form-err" id="createErr" role="alert"></div>
+              <button class="btn primary block big" type="submit" id="createBtn" data-i18n="create.submit">인박스 생성</button>
+            </form>
+
+            <div class="card result hidden" id="createResult" aria-live="polite">
+              <div class="result-head">
+                <span class="check">✓</span>
+                <h3 data-i18n="create.done">생성 완료</h3>
+              </div>
+              <div class="kv">
+                <span data-i18n="create.address">주소</span>
+                <code id="resAddr"></code>
+                <button class="icon-btn soft sm" type="button" data-copy="resAddr" data-i18n-title="common.copy">⧉</button>
+              </div>
+              <div class="kv" id="resPwRow">
+                <span data-i18n="create.password">비밀번호</span>
+                <code id="resPw"></code>
+                <button class="icon-btn soft sm" type="button" data-copy="resPw" data-i18n-title="common.copy">⧉</button>
+              </div>
+              <p class="muted small" id="resNote"></p>
+              <button class="btn ghost block" type="button" id="copyAllBtn" data-i18n="create.copyAll">주소와 비밀번호 복사</button>
+            </div>
+
+            <p class="hint swipe-hint" data-i18n="hint.swipe">← 밀어서 인박스 관리</p>
+          </div>
+        </section>
+
+        <!-- Page 2: manage / delete -->
+        <section class="page" id="pageManage" aria-labelledby="manageTitle">
+          <div class="page-inner">
+            <div class="card sticky-tools">
+              <h2 id="manageTitle" data-i18n="manage.title">인박스 관리</h2>
+              <div class="tools">
+                <input type="search" id="searchInput" data-i18n-ph="manage.search" autocomplete="off" spellcheck="false">
+                <select id="domainFilter"></select>
+              </div>
+            </div>
+            <div id="mbList" class="mb-list"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== Delete confirmation (2 steps) ========== -->
+  <div class="modal hidden" id="delModal" role="dialog" aria-modal="true" aria-labelledby="delTitle">
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card narrow">
+      <div class="steps"><span class="step" id="delStep1">1</span><span class="step-line"></span><span class="step" id="delStep2">2</span></div>
+      <h3 id="delTitle"></h3>
+      <p class="del-addr"><code id="delAddr"></code></p>
+      <p id="delText" class="muted"></p>
+      <div class="form-err" id="delErr" role="alert"></div>
+      <div class="modal-actions">
+        <button class="btn ghost" type="button" data-close data-i18n="common.cancel">취소</button>
+        <button class="btn danger" type="button" id="delNext"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== Settings ========== -->
+  <div class="modal hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card sheet">
+      <div class="modal-head">
+        <h3 id="settingsTitle" data-i18n="settings.title">설정</h3>
+        <button class="icon-btn" type="button" data-close data-i18n-title="common.close">✕</button>
+      </div>
+      <div class="modal-body">
+
+        <section class="set-sec">
+          <h4 data-i18n="settings.migadu">Migadu API</h4>
+          <form id="connForm" novalidate>
+            <label class="field">
+              <span data-i18n="settings.adminEmail">관리자 이메일</span>
+              <input type="email" id="setEmail" autocomplete="off" placeholder="admin@example.com">
+            </label>
+            <label class="field">
+              <span data-i18n="settings.apiKey">API 키</span>
+              <input type="password" id="setKey" autocomplete="off" spellcheck="false">
+              <small class="muted" id="keyHint"></small>
+            </label>
+            <label class="field">
+              <span data-i18n="settings.endpoint">엔드포인트</span>
+              <input type="url" id="setEndpoint" autocomplete="off" spellcheck="false">
+            </label>
+            <div class="form-msg" id="connMsg" role="status"></div>
+            <div class="row-actions">
+              <button class="btn ghost" type="button" id="testConnBtn" data-i18n="settings.test">연결 테스트</button>
+              <button class="btn primary" type="submit" data-i18n="common.save">저장</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="set-sec">
+          <h4 data-i18n="settings.domains">도메인</h4>
+          <p class="muted small" data-i18n="settings.domainsHelp">API로 자동 조회된 도메인과 직접 추가한 도메인이 함께 사용됩니다.</p>
+          <div class="chips" id="autoDomains"></div>
+          <form class="addr-row" id="addDomainForm" novalidate>
+            <input type="text" id="newDomain" placeholder="example.com" autocomplete="off" autocapitalize="off" spellcheck="false">
+            <button class="btn ghost" type="submit" data-i18n="settings.addDomain">추가</button>
+          </form>
+          <div class="chips" id="manualDomains"></div>
+          <div class="form-msg" id="domainMsg" role="status"></div>
+        </section>
+
+        <section class="set-sec">
+          <h4 data-i18n="settings.defaults">생성 기본값</h4>
+          <label class="field inline">
+            <span data-i18n="settings.randomStyle">랜덤 주소 형식</span>
+            <select id="setStyle">
+              <option value="alnum" data-i18n="style.alnum">영문+숫자</option>
+              <option value="letters" data-i18n="style.letters">영문만</option>
+              <option value="words" data-i18n="style.words">단어 조합</option>
+            </select>
+          </label>
+          <label class="field inline">
+            <span data-i18n="settings.randomLength">랜덤 길이</span>
+            <input type="number" id="setLength" min="4" max="32">
+          </label>
+          <label class="field inline">
+            <span data-i18n="settings.defaultMethod">기본 비밀번호 방식</span>
+            <select id="setMethod">
+              <option value="password" data-i18n="create.methodPassword">직접 설정</option>
+              <option value="invitation" data-i18n="create.methodInvite">초대 이메일</option>
+            </select>
+          </label>
+        </section>
+
+        <section class="set-sec">
+          <h4 data-i18n="settings.general">일반</h4>
+          <label class="field inline">
+            <span data-i18n="settings.language">언어</span>
+            <select id="setLang">
+              <option value="ko">한국어</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+          <label class="field inline">
+            <span data-i18n="settings.sessionHours">로그인 유지 (시간)</span>
+            <input type="number" id="setSession" min="1" max="8760">
+          </label>
+          <label class="field inline">
+            <span data-i18n="settings.autoSync">앱 열 때 자동 동기화</span>
+            <input type="checkbox" id="setAutoSync" class="switch">
+          </label>
+        </section>
+
+        <section class="set-sec">
+          <h4 data-i18n="settings.security">보안</h4>
+          <form id="pwForm" novalidate>
+            <input type="text" name="username" value="admin" autocomplete="username" class="hidden" aria-hidden="true" tabindex="-1">
+            <label class="field">
+              <span data-i18n="settings.currentPw">현재 비밀번호</span>
+              <input type="password" id="pwCurrent" autocomplete="current-password">
+            </label>
+            <label class="field">
+              <span data-i18n="settings.newPw">새 비밀번호</span>
+              <input type="password" id="pwNew" autocomplete="new-password" minlength="8">
+            </label>
+            <label class="field">
+              <span data-i18n="auth.confirm">비밀번호 확인</span>
+              <input type="password" id="pwNew2" autocomplete="new-password">
+            </label>
+            <div class="form-msg" id="pwMsg" role="status"></div>
+            <div class="row-actions">
+              <button class="btn ghost" type="button" id="logoutBtn" data-i18n="settings.logout">로그아웃</button>
+              <button class="btn primary" type="submit" data-i18n="settings.changePw">비밀번호 변경</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="set-sec danger-zone">
+          <h4 data-i18n="settings.danger">위험 구역</h4>
+          <p class="muted small" data-i18n="settings.resetHelp">비밀번호와 API 키를 포함한 모든 앱 설정을 지웁니다. Migadu의 인박스는 영향받지 않습니다.</p>
+          <form class="addr-row" id="resetForm" novalidate>
+            <input type="password" id="resetPw" autocomplete="current-password" data-i18n-ph="settings.currentPw">
+            <button class="btn danger" type="submit" data-i18n="settings.reset">앱 초기화</button>
+          </form>
+          <div class="form-msg" id="resetMsg" role="status"></div>
+        </section>
+
+        <p class="muted small center" id="versionLine"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="i18n.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
