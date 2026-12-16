@@ -294,6 +294,7 @@ function settingsView() {
     endpoint: cfg.migadu.endpoint,
     defaultEndpoint: store.DEFAULT_ENDPOINT,
     manualDomains: cfg.manualDomains,
+    lastDestinations: cfg.lastDestinations,
     prefs: cfg.prefs,
     configured: isConfigured(cfg),
     version,
@@ -476,6 +477,7 @@ api.post('/aliases', wrap(async (req, res) => {
       throw new HttpError(502, 'migadu', e.message, { sync: check });
     }
   }
+  store.update((c) => { c.lastDestinations = { ...c.lastDestinations, [domain]: target.address }; });
   const after = await syncAll();
   res.json({ created: slimAlias(created || { local_part: localPart, destinations: [target.address] }, domain), sync: after });
 }));

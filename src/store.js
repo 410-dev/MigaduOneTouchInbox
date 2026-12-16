@@ -16,6 +16,7 @@ function defaults() {
     migadu: { adminEmail: '', apiKey: '', endpoint: DEFAULT_ENDPOINT },
     manualDomains: [],
     knownDomains: [],
+    lastDestinations: {}, // domain -> mailbox address last used as a routing destination
     prefs: {
       lang: '',
       randomStyle: 'alnum',
@@ -42,6 +43,7 @@ function load() {
       prefs: { ...base.prefs, ...(raw.prefs || {}) },
       manualDomains: Array.isArray(raw.manualDomains) ? raw.manualDomains : [],
       knownDomains: Array.isArray(raw.knownDomains) ? raw.knownDomains : [],
+      lastDestinations: raw.lastDestinations && typeof raw.lastDestinations === 'object' ? raw.lastDestinations : {},
     };
   } else {
     cfg = base;

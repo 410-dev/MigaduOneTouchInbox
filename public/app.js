@@ -321,7 +321,8 @@
     const domain = $('#domainSel').value;
     const d = domains().find((x) => x.domain === domain && !x.error);
     const list = d ? d.mailboxes.map((m) => m.address) : [];
-    const cur = sel.value && list.includes(sel.value) ? sel.value : LS.get('dest.' + domain, '');
+    // Keep the current pick; otherwise preselect the inbox last used for this domain (stored on the server).
+    const cur = sel.value && list.includes(sel.value) ? sel.value : state.settings.lastDestinations?.[domain] || '';
     sel.replaceChildren(...(list.length ? list.map((a) => el('option', { value: a }, a)) : [el('option', { value: '' }, t('create.noDest'))]));
     if (list.includes(cur)) sel.value = cur;
     sel.disabled = !list.length;
@@ -419,7 +420,6 @@
   $('#genPwBtn').addEventListener('click', () => { $('#mbPassword').value = randomPassword(); });
   $('#localPart').addEventListener('input', updatePreview);
   $('#domainSel').addEventListener('change', () => { LS.set('domain', $('#domainSel').value); $('#destSel').value = ''; renderCreate(); });
-  $('#destSel').addEventListener('change', () => LS.set('dest.' + $('#domainSel').value, $('#destSel').value));
   $$('#modeSeg button').forEach((b) => b.addEventListener('click', () => { state.mode = b.dataset.mode; $('#createErr').textContent = ''; renderCreate(); }));
   $$('#methodSeg button').forEach((b) => b.addEventListener('click', () => { state.method = b.dataset.method; renderCreate(); }));
 
@@ -471,7 +471,7 @@
     try {
       const r = await api('POST', '/api/aliases', { domain, localPart, destination });
       applySync(r.sync);
-      LS.set('dest.' + domain, destination);
+      state.settings.lastDestinations = { ...state.settings.lastDestinations, [domain]: r.created.destinations[0] || destination };
       showResult(r.created.address, null, null, r.created.destinations.join(', '));
       toast(t('create.toast', { addr: r.created.address }), 'ok');
       newRandomLocal();
