@@ -1,6 +1,7 @@
 'use strict';
 const express = require('express');
 const path = require('path');
+const fs = require('fs');
 const crypto = require('crypto');
 const store = require('./store');
 const migadu = require('./migadu');
@@ -502,8 +503,27 @@ api.delete('/aliases/:domain/:local', wrap(async (req, res) => {
 api.use((req, res, next) => next(new HttpError(404, 'not_found_route', 'Not found')));
 
 app.use('/api', api);
-app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html', cacheControl: false, setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
-app.get('*', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
+// Cloudflare may override Cache-Control on .js/.css (Browser Cache TTL), so a fresh index.html could load
+// stale scripts after a deploy. Tag asset URLs with a content hash so every change gets a new URL.
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const ASSET_RE = /(href|src)="((?:style\.css|i18n\.js|app\.js|icon\.svg|manifest\.webmanifest))"/g;
+function buildIndex() {
+  const hash = crypto.createHash('sha256');
+  for (const f of fs.readdirSync(PUBLIC_DIR).sort()) hash.update(f).update(fs.readFileSync(path.join(PUBLIC_DIR, f)));
+  const v = hash.digest('hex').slice(0, 10);
+  return fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8').replace(ASSET_RE, `$1="$2?v=${v}"`);
+}
+const INDEX_HTML = buildIndex();
+const sendIndex = (req, res) => res.set('Cache-Control', 'no-cache').type('html').send(INDEX_HTML);
+
+app.get(['/', '/index.html'], sendIndex);
+app.use(express.static(PUBLIC_DIR, {
+  index: false,
+  cacheControl: false,
+  // Versioned URLs can be cached for a long time; unversioned ones must revalidate.
+  setHeaders: (res, file, stat) => res.set('Cache-Control', res.req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache'),
+}));
+app.get('*', sendIndex);
 
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
