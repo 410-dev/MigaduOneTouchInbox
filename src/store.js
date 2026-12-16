@@ -20,6 +20,7 @@ function defaults() {
       randomStyle: 'alnum',
       randomLength: 10,
       defaultPasswordMethod: 'password',
+      defaultInboxMode: 'mailbox',
       sessionHours: 168,
       autoSync: true,
     },

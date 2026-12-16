@@ -124,6 +124,20 @@ function slimMailbox(m, domain) {
   };
 }
 
+function slimAlias(a, domain) {
+  const local = a.local_part || String(a.address || '').split('@')[0];
+  const dest = Array.isArray(a.destinations) ? a.destinations : String(a.destinations || '').split(',');
+  return {
+    localPart: local,
+    domain,
+    address: a.address || `${local}@${domain}`,
+    destinations: dest.map((x) => String(x).trim()).filter(Boolean),
+    isInternal: Boolean(a.is_internal),
+  };
+}
+
+const byLocal = (a, b) => a.localPart.localeCompare(b.localPart);
+
 // ---------- Migadu sync ----------
 let lastSync = null;
 
@@ -141,17 +155,19 @@ async function syncAll() {
   const all = [...new Set([...autoDomains, ...cfg.manualDomains].map((d) => d.toLowerCase()))].sort();
   const domains = await Promise.all(
     all.map(async (domain) => {
-      try {
-        const list = await migadu.listMailboxes(conn, domain);
-        return {
-          domain,
-          manual: !autoDomains.includes(domain),
-          mailboxes: list.map((m) => slimMailbox(m, domain)).sort((a, b) => a.localPart.localeCompare(b.localPart)),
-          error: null,
-        };
-      } catch (e) {
-        return { domain, manual: !autoDomains.includes(domain), mailboxes: [], error: migaduErr(e) };
+      const manual = !autoDomains.includes(domain);
+      const [mbRes, alRes] = await Promise.allSettled([migadu.listMailboxes(conn, domain), migadu.listAliases(conn, domain)]);
+      if (mbRes.status === 'rejected') {
+        return { domain, manual, mailboxes: [], aliases: [], error: migaduErr(mbRes.reason), aliasError: null };
       }
+      return {
+        domain,
+        manual,
+        mailboxes: mbRes.value.map((m) => slimMailbox(m, domain)).sort(byLocal),
+        aliases: alRes.status === 'fulfilled' ? alRes.value.map((a) => slimAlias(a, domain)).sort(byLocal) : [],
+        error: null,
+        aliasError: alRes.status === 'rejected' ? migaduErr(alRes.reason) : null,
+      };
     }),
   );
   lastSync = { syncedAt: new Date().toISOString(), autoError, domains };
@@ -163,6 +179,22 @@ function findDomain(sync, domain) {
   if (!d) throw new HttpError(400, 'invalid_domain', 'Unknown domain', { sync });
   if (d.error) throw new HttpError(502, 'sync_domain_error', d.error.message, { sync });
   return d;
+}
+
+// An address is taken if it is a mailbox or an alias. Without the alias list we cannot be sure.
+function assertFree(sync, d, localPart) {
+  if (d.mailboxes.some((m) => m.localPart.toLowerCase() === localPart)) {
+    throw new HttpError(409, 'exists', 'Mailbox already exists', { sync });
+  }
+  if (d.aliasError) throw new HttpError(502, 'sync_domain_error', d.aliasError.message, { sync });
+  if (d.aliases.some((a) => a.localPart.toLowerCase() === localPart)) {
+    throw new HttpError(409, 'exists_alias', 'Alias already exists', { sync });
+  }
+}
+
+function hasAddr(sync, domain, kind, localPart) {
+  const d = sync.domains.find((x) => x.domain === domain);
+  return Boolean(d && !d.error && d[kind].some((x) => x.localPart.toLowerCase() === localPart));
 }
 
 // ---------- app ----------
@@ -305,6 +337,7 @@ api.put('/settings', wrap(async (req, res) => {
     if (['alnum', 'words', 'letters'].includes(p.randomStyle)) prefs.randomStyle = p.randomStyle;
     if (p.randomLength !== undefined) prefs.randomLength = Math.min(32, Math.max(4, parseInt(p.randomLength, 10) || 10));
     if (['password', 'invitation'].includes(p.defaultPasswordMethod)) prefs.defaultPasswordMethod = p.defaultPasswordMethod;
+    if (['mailbox', 'alias'].includes(p.defaultInboxMode)) prefs.defaultInboxMode = p.defaultInboxMode;
     if (typeof p.autoSync === 'boolean') prefs.autoSync = p.autoSync;
     if (p.sessionHours !== undefined) prefs.sessionHours = Math.min(24 * 365, Math.max(1, parseInt(p.sessionHours, 10) || 168));
   }
@@ -379,9 +412,7 @@ api.post('/mailboxes', wrap(async (req, res) => {
   // Always refresh from Migadu before mutating.
   const before = await syncAll();
   const d = findDomain(before, domain);
-  if (d.mailboxes.some((m) => m.localPart.toLowerCase() === localPart)) {
-    throw new HttpError(409, 'exists', 'Mailbox already exists', { sync: before });
-  }
+  assertFree(before, d, localPart);
   const cfg = store.get();
   let created;
   try {
@@ -389,8 +420,7 @@ api.post('/mailboxes', wrap(async (req, res) => {
   } catch (e) {
     // A retried request may fail even though an earlier attempt went through; trust Migadu's state.
     const check = await syncAll().catch(() => before);
-    const now = check.domains.find((x) => x.domain === domain);
-    if (!now?.mailboxes.some((m) => m.localPart.toLowerCase() === localPart)) {
+    if (!hasAddr(check, domain, 'mailboxes', localPart)) {
       throw new HttpError(502, 'migadu', e.message, { sync: check });
     }
   }
@@ -412,6 +442,56 @@ api.delete('/mailboxes/:domain/:local', wrap(async (req, res) => {
     const check = await syncAll().catch(() => before);
     const now = check.domains.find((x) => x.domain === domain);
     if (!now || now.error || now.mailboxes.some((m) => m.localPart.toLowerCase() === localPart)) {
+      throw new HttpError(502, 'migadu', e.message, { sync: check });
+    }
+  }
+  const after = await syncAll();
+  res.json({ deleted: `${localPart}@${domain}`, sync: after });
+}));
+
+// Routing mode: an alias on the same domain that forwards to an existing mailbox.
+api.post('/aliases', wrap(async (req, res) => {
+  const b = req.body || {};
+  const domain = String(b.domain || '').toLowerCase();
+  const localPart = String(b.localPart || '').trim().toLowerCase();
+  const destination = String(b.destination || '').trim().toLowerCase();
+  if (!LOCAL_RE.test(localPart) || /\.\./.test(localPart)) throw new HttpError(400, 'invalid_local', 'Invalid address');
+  if (!destination) throw new HttpError(400, 'invalid_destination', 'Choose a destination inbox');
+
+  const before = await syncAll();
+  const d = findDomain(before, domain);
+  assertFree(before, d, localPart);
+  const target = d.mailboxes.find((m) => m.address.toLowerCase() === destination);
+  if (!target) throw new HttpError(400, 'invalid_destination', 'Destination must be a mailbox on the same domain', { sync: before });
+
+  let created;
+  try {
+    created = await migadu.createAlias(connOf(store.get()), domain, { localPart, destinations: [target.address] });
+  } catch (e) {
+    const check = await syncAll().catch(() => before);
+    if (!hasAddr(check, domain, 'aliases', localPart)) {
+      throw new HttpError(502, 'migadu', e.message, { sync: check });
+    }
+  }
+  const after = await syncAll();
+  res.json({ created: slimAlias(created || { local_part: localPart, destinations: [target.address] }, domain), sync: after });
+}));
+
+api.delete('/aliases/:domain/:local', wrap(async (req, res) => {
+  const domain = String(req.params.domain).toLowerCase();
+  const localPart = String(req.params.local).toLowerCase();
+  const before = await syncAll();
+  const d = findDomain(before, domain);
+  if (d.aliasError) throw new HttpError(502, 'sync_domain_error', d.aliasError.message, { sync: before });
+  if (!d.aliases.some((a) => a.localPart.toLowerCase() === localPart)) {
+    throw new HttpError(404, 'not_found', 'Alias no longer exists', { sync: before });
+  }
+  try {
+    await migadu.deleteAlias(connOf(store.get()), domain, localPart);
+  } catch (e) {
+    const check = await syncAll().catch(() => before);
+    const now = check.domains.find((x) => x.domain === domain);
+    if (!now || now.error || now.aliasError || hasAddr(check, domain, 'aliases', localPart)) {
       throw new HttpError(502, 'migadu', e.message, { sync: check });
     }
   }

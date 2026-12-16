@@ -102,4 +102,21 @@ async function deleteMailbox(conn, domain, localPart) {
   return call(conn, 'DELETE', `/domains/${enc(domain)}/mailboxes/${enc(localPart)}`);
 }
 
-module.exports = { listDomains, listMailboxes, createMailbox, deleteMailbox, MigaduError };
+// Aliases forward mail inside Migadu. Migadu only allows destinations on the alias's own domain.
+async function listAliases(conn, domain) {
+  const data = await call(conn, 'GET', `/domains/${enc(domain)}/aliases`);
+  return Array.isArray(data) ? data : data?.address_aliases || data?.aliases || [];
+}
+
+async function createAlias(conn, domain, { localPart, destinations }) {
+  return call(conn, 'POST', `/domains/${enc(domain)}/aliases`, {
+    local_part: localPart,
+    destinations: destinations.join(','),
+  });
+}
+
+async function deleteAlias(conn, domain, localPart) {
+  return call(conn, 'DELETE', `/domains/${enc(domain)}/aliases/${enc(localPart)}`);
+}
+
+module.exports = { listDomains, listMailboxes, createMailbox, deleteMailbox, listAliases, createAlias, deleteAlias, MigaduError };

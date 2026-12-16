@@ -72,6 +72,15 @@
             <form class="card" id="createForm" novalidate>
               <h2 id="createTitle" data-i18n="create.title">새 인박스</h2>
 
+              <div class="field">
+                <span data-i18n="create.mode">인박스 방식</span>
+                <div class="segmented" id="modeSeg">
+                  <button type="button" data-mode="mailbox" data-i18n="create.modeMailbox">별도 인박스</button>
+                  <button type="button" data-mode="alias" data-i18n="create.modeAlias">주 메일로 라우팅</button>
+                </div>
+                <small class="muted" id="modeHelp"></small>
+              </div>
+
               <label class="field">
                 <span data-i18n="create.address">주소</span>
                 <div class="addr-row">
@@ -87,6 +96,13 @@
                 <small class="preview" id="addrPreview"></small>
               </label>
 
+              <label class="field hidden" id="destField">
+                <span data-i18n="create.destination">받을 인박스</span>
+                <select id="destSel"></select>
+                <small class="muted" id="destHelp"></small>
+              </label>
+
+              <div id="mailboxFields">
               <label class="field">
                 <span data-i18n="create.name">표시 이름 (선택)</span>
                 <input type="text" id="displayName" autocomplete="off" maxlength="100" data-i18n-ph="create.namePh">
@@ -115,6 +131,7 @@
                 <input type="email" id="inviteEmail" autocomplete="email" data-i18n-ph="create.inviteEmailPh">
                 <small class="muted" data-i18n="create.inviteHelp">이 주소로 비밀번호 설정 링크가 발송됩니다.</small>
               </label>
+              </div>
 
               <div class="form-err" id="createErr" role="alert"></div>
               <button class="btn primary block big" type="submit" id="createBtn" data-i18n="create.submit">인박스 생성</button>
@@ -129,6 +146,11 @@
                 <span data-i18n="create.address">주소</span>
                 <code id="resAddr"></code>
                 <button class="icon-btn soft sm" type="button" data-copy="resAddr" data-i18n-title="common.copy">⧉</button>
+              </div>
+              <div class="kv hidden" id="resDestRow">
+                <span data-i18n="create.routeTo">전달</span>
+                <code id="resDest"></code>
+                <span></span>
               </div>
               <div class="kv" id="resPwRow">
                 <span data-i18n="create.password">비밀번호</span>
@@ -235,6 +257,13 @@
           <label class="field inline">
             <span data-i18n="settings.randomLength">랜덤 길이</span>
             <input type="number" id="setLength" min="4" max="32">
+          </label>
+          <label class="field inline">
+            <span data-i18n="settings.defaultMode">기본 인박스 방식</span>
+            <select id="setMode">
+              <option value="mailbox" data-i18n="create.modeMailbox">별도 인박스</option>
+              <option value="alias" data-i18n="create.modeAlias">주 메일로 라우팅</option>
+            </select>
           </label>
           <label class="field inline">
             <span data-i18n="settings.defaultMethod">기본 비밀번호 방식</span>

@@ -8,6 +8,10 @@ const domains = {
   'example.com': ['hello', 'shop', 'newsletter'],
   'example.org': ['admin'],
 };
+const aliases = {
+  'example.com': { 'news.letters': ['hello@example.com'] },
+  'example.org': {},
+};
 
 function send(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -27,11 +31,32 @@ http.createServer((req, res) => {
     if (parts[0] !== 'v1' || parts[1] !== 'domains') return send(res, 404, { error: 'Not found' });
     if (parts.length === 2 && req.method === 'GET') return send(res, 200, { domains: Object.keys(domains).map((name) => ({ name })) });
     const d = parts[2];
-    if (!domains[d] || parts[3] !== 'mailboxes') return send(res, 404, { error: 'Domain not found' });
+    if (!domains[d]) return send(res, 404, { error: 'Domain not found' });
+    if (parts[3] === 'aliases') {
+      const al = aliases[d];
+      const view = (l) => ({ local_part: l, domain_name: d, address: `${l}@${d}`, is_internal: false, destinations: al[l] });
+      if (parts.length === 4 && req.method === 'GET') return send(res, 200, { address_aliases: Object.keys(al).map(view) });
+      if (parts.length === 4 && req.method === 'POST') {
+        const b = JSON.parse(body || '{}');
+        if (al[b.local_part] || domains[d].includes(b.local_part)) return send(res, 422, { error: 'Address already taken' });
+        const dest = String(b.destinations || '').split(',').filter(Boolean);
+        if (!dest.length || dest.some((x) => !x.endsWith('@' + d))) return send(res, 400, { error: 'Aliases can redirect only on the same domain' });
+        al[b.local_part] = dest;
+        return send(res, 200, view(b.local_part));
+      }
+      if (parts.length === 5 && req.method === 'DELETE') {
+        if (!al[parts[4]]) return send(res, 404, { error: 'Alias not found' });
+        const v = view(parts[4]);
+        delete al[parts[4]];
+        return send(res, 200, v);
+      }
+      return send(res, 405, { error: 'Method not allowed' });
+    }
+    if (parts[3] !== 'mailboxes') return send(res, 404, { error: 'Not found' });
     if (parts.length === 4 && req.method === 'GET') return send(res, 200, { mailboxes: domains[d].map((l) => mb(l, d)) });
     if (parts.length === 4 && req.method === 'POST') {
       const b = JSON.parse(body || '{}');
-      if (domains[d].includes(b.local_part)) return send(res, 422, { error: 'Address already taken' });
+      if (domains[d].includes(b.local_part) || aliases[d][b.local_part]) return send(res, 422, { error: 'Address already taken' });
       domains[d].push(b.local_part);
       return send(res, 200, mb(b.local_part, d, b.name));
     }

@@ -192,6 +192,7 @@ input.mono { font-family: var(--mono); letter-spacing: .02em; }
 .group-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; background: var(--surface-2); border-bottom: 1px solid var(--border); }
 .group-name { font-weight: 700; flex: 1; word-break: break-all; }
 .group-count { font-size: 12px; color: var(--muted); background: var(--surface); border-radius: 999px; padding: 1px 8px; }
+.tag.route { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 40%, transparent); font-weight: 600; vertical-align: 1px; }
 .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 0 6px; }
 .group-err, .group-empty { padding: 14px 16px; font-size: 14px; color: var(--muted); }
 .group-err { color: var(--danger); }

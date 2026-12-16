@@ -17,6 +17,7 @@
     syncError: null,
     page: 0,
     method: 'password',
+    mode: 'mailbox',
     authMode: 'login',
     lastRandom: '',
   };
@@ -227,6 +228,7 @@
     state.settings = await api('GET', '/api/settings');
     if (state.settings.prefs.lang && state.settings.prefs.lang !== state.lang) setLang(state.settings.prefs.lang);
     state.method = state.settings.prefs.defaultPasswordMethod || 'password';
+    state.mode = state.settings.prefs.defaultInboxMode === 'alias' ? 'alias' : 'mailbox';
     if (!$('#mbPassword').value) $('#mbPassword').value = randomPassword();
     if (!$('#localPart').value) newRandomLocal();
     renderAll();
@@ -300,11 +302,31 @@
     sel.replaceChildren(...(list.length ? list.map((d) => el('option', { value: d }, d)) : [el('option', { value: '' }, state.syncing ? t('sync.syncing') : t('create.noDomain'))]));
     if (list.includes(cur)) sel.value = cur;
     sel.disabled = !list.length;
+    const alias = state.mode === 'alias';
+    $$('#modeSeg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === state.mode));
+    $('#modeHelp').textContent = t(alias ? 'create.modeAliasHelp' : 'create.modeMailboxHelp');
+    $('#mailboxFields').classList.toggle('hidden', alias);
+    $('#destField').classList.toggle('hidden', !alias);
     $$('#methodSeg button').forEach((b) => b.classList.toggle('active', b.dataset.method === state.method));
     $('#pwField').classList.toggle('hidden', state.method !== 'password');
     $('#inviteField').classList.toggle('hidden', state.method !== 'invitation');
-    $('#createBtn').disabled = !configured || !list.length || state.syncing;
+    const hasDest = renderDest();
+    $('#createBtn').textContent = t(alias ? 'create.submitAlias' : 'create.submit');
+    $('#createBtn').disabled = !configured || !list.length || state.syncing || (alias && !hasDest);
     updatePreview();
+  }
+  // Destination inboxes for routing mode: mailboxes on the selected domain only (Migadu limitation).
+  function renderDest() {
+    const sel = $('#destSel');
+    const domain = $('#domainSel').value;
+    const d = domains().find((x) => x.domain === domain && !x.error);
+    const list = d ? d.mailboxes.map((m) => m.address) : [];
+    const cur = sel.value && list.includes(sel.value) ? sel.value : LS.get('dest.' + domain, '');
+    sel.replaceChildren(...(list.length ? list.map((a) => el('option', { value: a }, a)) : [el('option', { value: '' }, t('create.noDest'))]));
+    if (list.includes(cur)) sel.value = cur;
+    sel.disabled = !list.length;
+    $('#destHelp').textContent = t('create.destHelp');
+    return list.length > 0;
   }
   function updatePreview() {
     const local = $('#localPart').value.trim().toLowerCase();
@@ -314,14 +336,14 @@
 
   function renderManage() {
     const all = domains();
-    const total = all.reduce((n, d) => n + d.mailboxes.length, 0);
+    const total = all.reduce((n, d) => n + d.mailboxes.length + d.aliases.length, 0);
     $('#countBadge').textContent = String(total);
 
     const filterSel = $('#domainFilter');
     const curFilter = filterSel.value;
     filterSel.replaceChildren(
       el('option', { value: '' }, t('manage.allDomains')),
-      ...all.map((d) => el('option', { value: d.domain }, `${d.domain} (${d.mailboxes.length})`)),
+      ...all.map((d) => el('option', { value: d.domain }, `${d.domain} (${d.mailboxes.length + d.aliases.length})`)),
     );
     if (all.some((d) => d.domain === curFilter)) filterSel.value = curFilter;
 
@@ -343,19 +365,23 @@
     for (const d of all) {
       if (filterSel.value && d.domain !== filterSel.value) continue;
       const items = d.mailboxes.filter((m) => !q || m.address.toLowerCase().includes(q) || m.name.toLowerCase().includes(q));
-      if (q && !items.length && !d.error) continue;
+      const aliasItems = d.aliases.filter((a) => !q || a.address.toLowerCase().includes(q) || a.destinations.some((x) => x.toLowerCase().includes(q)));
+      const count = d.mailboxes.length + d.aliases.length;
+      const shown = items.length + aliasItems.length;
+      if (q && !shown && !d.error && !d.aliasError) continue;
       groups.push(
         el('div', { class: 'group' },
           el('div', { class: 'group-head' },
             el('span', { class: 'group-name' }, d.domain),
             d.manual ? el('span', { class: 'tag' }, t('manage.manualTag')) : null,
-            el('span', { class: 'group-count' }, q ? `${items.length} / ${d.mailboxes.length}` : String(d.mailboxes.length)),
+            el('span', { class: 'group-count' }, q ? `${shown} / ${count}` : String(count)),
           ),
           d.error
             ? el('div', { class: 'group-err' }, t('manage.domainError'), ' ', el('small', {}, d.error.message))
-            : items.length
-              ? el('ul', { class: 'mb-items' }, items.map(renderMailbox))
+            : shown
+              ? el('ul', { class: 'mb-items' }, items.map(renderMailbox), aliasItems.map(renderAlias))
               : el('div', { class: 'group-empty' }, t('manage.empty')),
+          d.aliasError ? el('div', { class: 'group-err' }, t('manage.aliasError'), ' ', el('small', {}, d.aliasError.message)) : null,
         ),
       );
     }
@@ -369,7 +395,17 @@
         m.name && m.name !== m.localPart ? el('div', { class: 'mb-name' }, m.name) : null,
       ),
       el('button', { class: 'icon-btn soft sm', type: 'button', title: t('common.copy'), 'aria-label': t('common.copy'), onclick: () => copy(m.address) }, '⧉'),
-      el('button', { class: 'btn danger-soft sm', type: 'button', onclick: () => openDelete(m) }, t('manage.delete')),
+      el('button', { class: 'btn danger-soft sm', type: 'button', onclick: () => openDelete(m, 'mailbox') }, t('manage.delete')),
+    );
+  }
+  function renderAlias(a) {
+    return el('li', { class: 'mb' },
+      el('div', { class: 'mb-main' },
+        el('div', { class: 'mb-addr' }, a.localPart, el('span', { class: 'mb-dom' }, '@' + a.domain), ' ', el('span', { class: 'tag route' }, t('manage.alias'))),
+        el('div', { class: 'mb-name' }, '→ ' + a.destinations.join(', ')),
+      ),
+      el('button', { class: 'icon-btn soft sm', type: 'button', title: t('common.copy'), 'aria-label': t('common.copy'), onclick: () => copy(a.address) }, '⧉'),
+      el('button', { class: 'btn danger-soft sm', type: 'button', onclick: () => openDelete(a, 'alias') }, t('manage.delete')),
     );
   }
 
@@ -382,7 +418,9 @@
   $('#randomBtn').addEventListener('click', newRandomLocal);
   $('#genPwBtn').addEventListener('click', () => { $('#mbPassword').value = randomPassword(); });
   $('#localPart').addEventListener('input', updatePreview);
-  $('#domainSel').addEventListener('change', () => { LS.set('domain', $('#domainSel').value); updatePreview(); });
+  $('#domainSel').addEventListener('change', () => { LS.set('domain', $('#domainSel').value); $('#destSel').value = ''; renderCreate(); });
+  $('#destSel').addEventListener('change', () => LS.set('dest.' + $('#domainSel').value, $('#destSel').value));
+  $$('#modeSeg button').forEach((b) => b.addEventListener('click', () => { state.mode = b.dataset.mode; $('#createErr').textContent = ''; renderCreate(); }));
   $$('#methodSeg button').forEach((b) => b.addEventListener('click', () => { state.method = b.dataset.method; renderCreate(); }));
 
   $('#createForm').addEventListener('submit', async (ev) => {
@@ -396,6 +434,7 @@
     const invitationEmail = $('#inviteEmail').value.trim();
     if (!/^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/.test(localPart) || localPart.includes('..')) { errEl.textContent = t('err.invalid_local'); return; }
     if (!domain) { errEl.textContent = t('create.noDomain'); return; }
+    if (state.mode === 'alias') { await createAlias(localPart, domain); return; }
     if (state.method === 'password' && password.length < 8) { errEl.textContent = t('err.weak_mailbox_password'); return; }
     if (state.method === 'invitation' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(invitationEmail)) { errEl.textContent = t('err.invalid_email'); return; }
 
@@ -421,13 +460,40 @@
     }
   });
 
-  function showResult(address, password, inviteEmail) {
+  async function createAlias(localPart, domain) {
+    const errEl = $('#createErr');
+    const destination = $('#destSel').value;
+    if (!destination) { errEl.textContent = t('err.invalid_destination'); return; }
+    const btn = $('#createBtn');
+    busy(btn, true);
+    state.syncing = true;
+    renderSyncLine();
+    try {
+      const r = await api('POST', '/api/aliases', { domain, localPart, destination });
+      applySync(r.sync);
+      LS.set('dest.' + domain, destination);
+      showResult(r.created.address, null, null, r.created.destinations.join(', '));
+      toast(t('create.toast', { addr: r.created.address }), 'ok');
+      newRandomLocal();
+    } catch (e) {
+      applySync(e.data?.sync);
+      errEl.textContent = errText(e);
+    } finally {
+      state.syncing = false;
+      busy(btn, false);
+      renderAll();
+    }
+  }
+
+  function showResult(address, password, inviteEmail, dest) {
     const box = $('#createResult');
     $('#resAddr').textContent = address;
+    $('#resDest').textContent = dest || '';
+    $('#resDestRow').classList.toggle('hidden', !dest);
     $('#resPw').textContent = password || '';
     $('#resPwRow').classList.toggle('hidden', !password);
     $('#copyAllBtn').classList.toggle('hidden', !password);
-    $('#resNote').textContent = password ? t('create.pwNote') : t('create.inviteNote', { email: inviteEmail });
+    $('#resNote').textContent = dest ? t('create.aliasNote', { dest }) : password ? t('create.pwNote') : t('create.inviteNote', { email: inviteEmail });
     box.classList.remove('hidden');
     box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
@@ -438,9 +504,10 @@
   $('#searchInput').addEventListener('input', renderManage);
   $('#domainFilter').addEventListener('change', renderManage);
 
-  const del = { mb: null, step: 1, timer: null };
-  function openDelete(mb) {
+  const del = { mb: null, kind: 'mailbox', step: 1, timer: null };
+  function openDelete(mb, kind) {
     del.mb = mb;
+    del.kind = kind;
     del.step = 1;
     $('#delErr').textContent = '';
     renderDelete();
@@ -453,7 +520,14 @@
     $('#delStep1').classList.toggle('active', del.step >= 1);
     $('#delStep2').classList.toggle('active', del.step >= 2);
     $('#delModal .modal-card').classList.toggle('step2', del.step === 2);
-    if (del.step === 1) {
+    if (del.kind === 'alias') {
+      // Removing an alias loses no mail, so a single confirmation is enough.
+      $('#delStep2').classList.add('active');
+      $('#delTitle').textContent = t('del.titleAlias');
+      $('#delText').textContent = t('del.textAlias');
+      next.textContent = t('del.confirm');
+      next.disabled = false;
+    } else if (del.step === 1) {
       $('#delTitle').textContent = t('del.title1');
       $('#delText').textContent = t('del.text1');
       next.textContent = t('del.continue');
@@ -477,14 +551,15 @@
     }
   }
   $('#delNext').addEventListener('click', async () => {
-    if (del.step === 1) { del.step = 2; renderDelete(); return; }
+    if (del.kind === 'mailbox' && del.step === 1) { del.step = 2; renderDelete(); return; }
     const btn = $('#delNext');
     busy(btn, true);
     state.syncing = true;
     renderSyncLine();
     try {
       const m = del.mb;
-      const r = await api('DELETE', `/api/mailboxes/${encodeURIComponent(m.domain)}/${encodeURIComponent(m.localPart)}`);
+      const base = del.kind === 'alias' ? '/api/aliases' : '/api/mailboxes';
+      const r = await api('DELETE', `${base}/${encodeURIComponent(m.domain)}/${encodeURIComponent(m.localPart)}`);
       applySync(r.sync);
       closeModal($('#delModal'));
       toast(t('del.toast', { addr: r.deleted }), 'ok');
@@ -537,6 +612,7 @@
     $('#setStyle').value = s.prefs.randomStyle;
     $('#setLength').value = s.prefs.randomLength;
     $('#setMethod').value = s.prefs.defaultPasswordMethod;
+    $('#setMode').value = s.prefs.defaultInboxMode || 'mailbox';
     $('#setLang').value = state.lang;
     $('#setSession').value = s.prefs.sessionHours;
     $('#setAutoSync').checked = s.prefs.autoSync !== false;
@@ -635,6 +711,7 @@
   $('#setStyle').addEventListener('change', async (e) => { await savePref('randomStyle', e.target.value); newRandomLocal(); });
   $('#setLength').addEventListener('change', async (e) => { await savePref('randomLength', Number(e.target.value)); $('#setLength').value = state.settings.prefs.randomLength; newRandomLocal(); });
   $('#setMethod').addEventListener('change', (e) => { savePref('defaultPasswordMethod', e.target.value); state.method = e.target.value; renderCreate(); });
+  $('#setMode').addEventListener('change', (e) => { savePref('defaultInboxMode', e.target.value); state.mode = e.target.value; renderCreate(); });
   $('#setSession').addEventListener('change', async (e) => { await savePref('sessionHours', Number(e.target.value)); $('#setSession').value = state.settings.prefs.sessionHours; });
   $('#setAutoSync').addEventListener('change', (e) => savePref('autoSync', e.target.checked));
   $('#setLang').addEventListener('change', (e) => { setLang(e.target.value); savePref('lang', e.target.value); fillSettings(); });
