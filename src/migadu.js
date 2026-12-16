@@ -26,7 +26,16 @@ function retryable(e) {
   return e.status === 0 || e.status === 429 || e.status >= 500;
 }
 
-async function call(conn, method, p, body) {
+// Migadu drops every new connection from an IP for a while after a burst of parallel connections.
+// Run one request at a time so undici reuses a single keep-alive socket.
+let queue = Promise.resolve();
+function call(conn, method, p, body) {
+  const run = queue.then(() => callWithRetry(conn, method, p, body));
+  queue = run.catch(() => {});
+  return run;
+}
+
+async function callWithRetry(conn, method, p, body) {
   for (let attempt = 0; ; attempt++) {
     try {
       return await callOnce(conn, method, p, body);

@@ -15,6 +15,7 @@ function defaults() {
     sessionVersion: 1,
     migadu: { adminEmail: '', apiKey: '', endpoint: DEFAULT_ENDPOINT },
     manualDomains: [],
+    knownDomains: [],
     prefs: {
       lang: '',
       randomStyle: 'alnum',
@@ -40,6 +41,7 @@ function load() {
       migadu: { ...base.migadu, ...(raw.migadu || {}) },
       prefs: { ...base.prefs, ...(raw.prefs || {}) },
       manualDomains: Array.isArray(raw.manualDomains) ? raw.manualDomains : [],
+      knownDomains: Array.isArray(raw.knownDomains) ? raw.knownDomains : [],
     };
   } else {
     cfg = base;

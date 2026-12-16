@@ -150,8 +150,10 @@ async function syncAll() {
   let autoError = null;
   try {
     autoDomains = await migadu.listDomains(conn);
+    if (JSON.stringify(autoDomains) !== JSON.stringify(cfg.knownDomains)) store.update((c) => { c.knownDomains = autoDomains; });
   } catch (e) {
     autoError = migaduErr(e);
+    autoDomains = cfg.knownDomains; // last successful GET /domains
   }
   const all = [...new Set([...autoDomains, ...cfg.manualDomains].map((d) => d.toLowerCase()))].sort();
   const domains = await Promise.all(
