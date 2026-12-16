@@ -401,8 +401,8 @@
   function renderAlias(a) {
     return el('li', { class: 'mb' },
       el('div', { class: 'mb-main' },
-        el('div', { class: 'mb-addr' }, a.localPart, el('span', { class: 'mb-dom' }, '@' + a.domain), ' ', el('span', { class: 'tag route' }, t('manage.alias'))),
-        el('div', { class: 'mb-name' }, '→ ' + a.destinations.join(', ')),
+        el('div', { class: 'mb-addr' }, a.localPart, el('span', { class: 'mb-dom' }, '@' + a.domain)),
+        el('div', { class: 'mb-name' }, el('span', { class: 'tag route' }, t('manage.alias')), ' → ' + a.destinations.join(', ')),
       ),
       el('button', { class: 'icon-btn soft sm', type: 'button', title: t('common.copy'), 'aria-label': t('common.copy'), onclick: () => copy(a.address) }, '⧉'),
       el('button', { class: 'btn danger-soft sm', type: 'button', onclick: () => openDelete(a, 'alias') }, t('manage.delete')),
